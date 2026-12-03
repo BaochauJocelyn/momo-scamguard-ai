@@ -17,6 +17,6 @@ services:
       - key: GROQ_TIMEOUT_SECONDS
         value: "150"
       - key: GROQ_MAX_COMPLETION_TOKENS
-        value: "4096"
+        value: "800"
       - key: CORS_ORIGINS
         value: https://momo-scamguard-ai.vercel.app,https://momo-scamguard-a6s06pg7i-top1-vn.vercel.app
