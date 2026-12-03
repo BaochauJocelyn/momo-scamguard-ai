@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: momo-scamguard-ai-backend
+    runtime: python
+    plan: free
+    rootDir: Backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_API_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: GROQ_VISION_MODEL
+        value: qwen/qwen3.8-27b
+      - key: GROQ_TIMEOUT_SECONDS
+        value: "150"
+      - key: GROQ_MAX_COMPLETION_TOKENS
+        value: "4096"
+      - key: CORS_ORIGINS
+        value: https://momo-scamguard-a6s06pg7i-top1-vn.vercel.app
