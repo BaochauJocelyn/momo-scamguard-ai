@@ -19,4 +19,4 @@ services:
       - key: GROQ_MAX_COMPLETION_TOKENS
         value: "4096"
       - key: CORS_ORIGINS
-        value: https://momo-scamguard-a6s06pg7i-top1-vn.vercel.app
+        value: https://momo-scamguard-ai.vercel.app,https://momo-scamguard-a6s06pg7i-top1-vn.vercel.app
