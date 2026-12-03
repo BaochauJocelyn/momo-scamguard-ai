@@ -1,41 +1,25 @@
-
-import re
-import unicodedata
 from typing import Any, Dict, List, Optional
 
-
-ORDER = {
-    "INSUFFICIENT": 0,
-    "LOW": 1,
-    "MEDIUM": 2,
-    "HIGH": 3,
-}
-
-SEVERITY_ORDER = {
-    "HIGH": 3,
-    "MEDIUM": 2,
-    "LOW": 1,
-}
-
+ORDER = {"INSUFFICIENT": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3}
+SEVERITY_ORDER = {"HIGH": 3, "MEDIUM": 2, "LOW": 1}
 
 RECOMMENDATIONS = {
     "HIGH": [
-        "Không chuyển tiền và không cung cấp mã OTP, mật khẩu hay thông tin thẻ.",
-        "Ngừng liên lạc với người gửi và không bấm vào đường link lạ.",
-        "Liên hệ ngân hàng hoặc ví điện tử qua kênh chính thức để kiểm tra tài khoản.",
-        "Lưu lại tin nhắn, số tài khoản, số điện thoại và báo cho cơ quan công an địa phương.",
+        "Tạm dừng giao dịch và không cung cấp mã OTP, mật khẩu hoặc thông tin thẻ.",
+        "Xác minh người nhận qua một kênh độc lập, chính thức trước khi chuyển tiền.",
+        "Không bấm vào đường dẫn lạ; lưu lại bằng chứng để báo cáo nếu cần.",
     ],
     "MEDIUM": [
-        "Chưa chuyển tiền cho đến khi xác minh được người nhận.",
-        "Xác minh yêu cầu thanh toán qua kênh chính thức của đơn vị bán hàng.",
-        "Kiểm tra kỹ tên chủ tài khoản và số tài khoản nhận tiền.",
-        "Không cung cấp OTP, mật khẩu hoặc mã xác thực nếu chưa xác minh mục đích.",
+        "Chưa chuyển tiền cho đến khi xác minh được người gửi và người nhận.",
+        "Kiểm tra kỹ tên chủ tài khoản, số tài khoản và mục đích thanh toán.",
+        "Không cung cấp OTP hoặc mã xác thực cho người khác.",
     ],
     "LOW": [
-        "Có ít dấu hiệu bất thường, nhưng vẫn nên kiểm tra thông tin người nhận trước khi giao dịch.",
+        "Trong dữ liệu đã cung cấp, chưa thấy dấu hiệu bất thường rõ ràng.",
+        "Vẫn cần xác minh người nhận qua kênh chính thức trước khi giao dịch.",
     ],
     "INSUFFICIENT": [
-        "Chưa đủ dữ liệu để đánh giá. Hãy thử ảnh rõ hơn hoặc đầy đủ cuộc trò chuyện hơn.",
+        "Chưa đủ dữ liệu để đánh giá. Hãy tải ảnh rõ hơn hoặc cung cấp thêm phần hội thoại liên quan.",
     ],
 }
 
@@ -46,246 +30,48 @@ def _level(value: Any) -> str:
     return value if value in ORDER else "INSUFFICIENT"
 
 
-def _normalize_text(text: Any) -> str:
-    """Chuẩn hóa văn bản, bỏ dấu tiếng Việt và xử lý khoảng trắng."""
-    text = unicodedata.normalize("NFD", str(text or ""))
-
-    text = "".join(
-        char
-        for char in text
-        if unicodedata.category(char) != "Mn"
-    )
-
-    text = text.replace("đ", "d").replace("Đ", "D")
-    text = text.lower()
-
-    return re.sub(r"\s+", " ", text).strip()
-
-
-def _has_payment_request(context: Dict[str, Any]) -> bool:
-    """
-    Nhận diện nội dung yêu cầu thanh toán.
-
-    Có xét đến lỗi OCR như:
-    - giao dịch -> giao dch
-    - chuyển khoản -> chuyen khoan
-    """
-
-    text = _normalize_text(
-        context.get("extracted_text")
-    )
-
-    keywords = [
-        "chuyen khoan",
-        "chuyen tien",
-        "thanh toan",
-        "giao dich",
-        "giao dch",
-        "chuyen",
-    ]
-
-    if any(keyword in text for keyword in keywords):
-        return True
-
-    entities = context.get("entities") or {}
-
-    has_amount = bool(entities.get("amounts"))
-    has_account = bool(entities.get("bank_accounts"))
-
-    return has_amount and has_account
-
-
-def _has_code_request(context: Dict[str, Any]) -> bool:
-    """
-    Phát hiện yêu cầu gửi mã.
-
-    Không mặc định mã được nhắc đến là OTP.
-    """
-
-    text = _normalize_text(
-        context.get("extracted_text")
-    )
-
-    patterns = [
-        r"\bgui\s+ma\b",
-        r"\bgi\s+ma\b",
-        r"\bgui\s+code\b",
-        r"\bsend\s+(?:the\s+)?code\b",
-        r"\bma\s+xac\s+thuc\b",
-        r"\bma\s+xac\s+minh\b",
-    ]
-
-    return any(
-        re.search(pattern, text)
-        for pattern in patterns
-    )
-
-
 def calculate_risk(
     context: Optional[Dict[str, Any]],
     payment: Optional[Dict[str, Any]] = None,
     network: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-
     context = context or {}
     payment = payment or {}
     network = network or {}
 
-    # ---------------------------------
-    # 1. Lấy mức rủi ro từng thành phần
-    # ---------------------------------
+    context_level = _level(context.get("risk_level"))
+    payment_level = _level(payment.get("risk_level")) if payment else None
+    levels = [context_level] + ([payment_level] if payment_level is not None else [])
+    final_level = max(levels, key=lambda level: ORDER[level])
 
-    context_level = _level(
-        context.get("risk_level")
-    )
-
-    payment_level = (
-        _level(payment.get("risk_level"))
-        if payment
-        else None
-    )
-
-    # ---------------------------------
-    # 2. Mức rủi ro cơ bản
-    # ---------------------------------
-
-    levels = [context_level]
-
-    if payment_level is not None:
-        levels.append(payment_level)
-
-    final_level = max(
-        levels,
-        key=lambda level: ORDER[level],
-    )
-
-    # ---------------------------------
-    # 3. Lấy Semantic Primitives
-    # ---------------------------------
-
-    primitives = [
-        primitive
-        for primitive in context.get("primitives") or []
-        if isinstance(primitive, dict)
-    ]
-
-    primitives.sort(
-        key=lambda primitive: SEVERITY_ORDER.get(
-            str(primitive.get("severity", "")).upper(),
-            0,
-        ),
-        reverse=True,
-    )
-
+    primitives = [item for item in context.get("primitives") or [] if isinstance(item, dict)]
+    primitives.sort(key=lambda item: SEVERITY_ORDER.get(str(item.get("severity", "")).upper(), 0), reverse=True)
     reasons: List[str] = [
-        f"{primitive.get('name')}: {primitive.get('description')}"
-        for primitive in primitives[:5]
+        f"{item.get('name', 'Dấu hiệu')}: {item.get('description', '')}".strip()
+        for item in primitives[:5]
     ]
 
-    # ---------------------------------
-    # 4. Kiểm tra yêu cầu thanh toán
-    # ---------------------------------
-
-    has_payment_request = _has_payment_request(
-        context
-    )
-
-    has_code_request = _has_code_request(
-        context
-    )
-
-    # ---------------------------------
-    # 5. Kết hợp tín hiệu rủi ro
-    # ---------------------------------
-
-    if (
-        final_level in ("LOW", "INSUFFICIENT")
-        and has_payment_request
-        and has_code_request
-    ):
-
-        final_level = "MEDIUM"
-
-        reasons.append(
-            "Nội dung đồng thời yêu cầu gửi mã "
-            "và thanh toán; cần xác minh trước khi giao dịch."
-        )
-
-    # ---------------------------------
-    # 6. Bổ sung Findings từ Payment
-    # ---------------------------------
-
-    if payment and payment_level != "INSUFFICIENT":
-
-        reasons.extend(
-            f"Thanh toán: {finding}"
-            for finding in payment.get("findings") or []
-        )
-
-    # ---------------------------------
-    # 7. Thông tin Network
-    # ---------------------------------
+    if payment and payment_level is not None:
+        reasons.extend(f"Thanh toán: {finding}" for finding in payment.get("findings") or [])
 
     if network.get("entity_status") == "AVAILABLE":
-
-        related_entities = (
-            network.get("related_entities") or []
-        )
-
-        entity_count = len(related_entities)
-
+        count = len(network.get("related_entities") or [])
         reasons.append(
-            f"Mạng lưới: trích xuất được {entity_count} "
-            "thực thể trong cùng tin nhắn "
-            "(chưa đủ để kết luận có liên hệ thực tế)."
+            f"Mạng lưới: trích xuất {count} thực thể trong cùng nội dung; đây chưa phải quan hệ thực tế đã được xác minh."
         )
 
-    # ---------------------------------
-    # 8. Recommendations
-    # ---------------------------------
+    if not reasons:
+        reasons.append("Chưa phát hiện bằng chứng cụ thể đủ mạnh trong dữ liệu được cung cấp.")
 
-    recommendations: List[str] = []
-
-    has_otp_primitive = any(
-        "otp" in str(primitive.get("name", "")).lower()
-        for primitive in primitives
-    )
-
-    if has_otp_primitive:
-        recommendations.append(
-            "Tuyệt đối không cung cấp mã OTP cho bất kỳ ai, "
-            "kể cả người xưng là nhân viên ngân hàng."
-        )
-
-    recommendations.extend(
-        RECOMMENDATIONS[final_level]
-    )
-
-    # ---------------------------------
-    # 9. Summary
-    # ---------------------------------
-
-    base_summary = str(
-        context.get("summary") or ""
-    ).strip()
-
-    summary = (
-        f"Mức rủi ro tổng hợp: {final_level}."
-    )
-
-    if final_level == "MEDIUM" and has_code_request and has_payment_request:
-        summary += (
-            " Nội dung có yêu cầu gửi mã và thanh toán. "
-            "Cần xác minh người nhận và mục đích của mã "
-            "trước khi thực hiện giao dịch."
-        )
-
-    elif base_summary:
-        summary += f" {base_summary}"
-
-    # ---------------------------------
-    # 10. Trả kết quả
-    # ---------------------------------
+    recommendations = RECOMMENDATIONS[final_level]
+    if final_level == "HIGH":
+        summary = "Phát hiện ít nhất một tín hiệu rủi ro mạnh hoặc thông tin thanh toán không khớp. Hãy dừng giao dịch và xác minh độc lập."
+    elif final_level == "MEDIUM":
+        summary = "Có dấu hiệu cần xác minh thêm trước khi giao dịch. Chưa nên chuyển tiền khi các thông tin liên quan chưa rõ ràng."
+    elif final_level == "LOW":
+        summary = "Chưa phát hiện dấu hiệu bất thường rõ ràng trong dữ liệu đã cung cấp. Kết quả này không bảo đảm giao dịch an toàn."
+    else:
+        summary = "Chưa đủ bằng chứng để đánh giá mức độ rủi ro. Hãy cung cấp nội dung rõ và đầy đủ hơn."
 
     return {
         "risk_level": final_level,
@@ -295,6 +81,6 @@ def calculate_risk(
         "components": {
             "context": context_level,
             "payment": payment_level,
-            "network": network.get("entity_status"),
+            "network": network.get("entity_status") if network else None,
         },
     }

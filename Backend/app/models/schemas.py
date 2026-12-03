@@ -1,43 +1,24 @@
-
+from typing import List, Optional
 from pydantic import BaseModel, Field
-from typing import Optional, List
-
 from app.models.enums import RiskLevel, Severity
 
-
-# ==============================
-# CASE SCHEMA
-# ==============================
 
 class CaseCreate(BaseModel):
     description: str
 
 
-# ==============================
-# UPLOAD + OCR SCHEMA
-# ==============================
-
 class UploadResponse(BaseModel):
     case_id: str
     status: str
-
-    # Giữ filename để tương thích Frontend cũ
     filename: str
-
-    # Thông tin hỗ trợ nhiều ảnh
     filenames: List[str] = Field(default_factory=list)
     image_count: int = 1
-
     extracted_text: str
     language: str
     confidence: Optional[float] = None
     total_lines: int
     message: str
 
-
-# ==============================
-# CONTEXT ANALYSIS SCHEMAS
-# ==============================
 
 class Primitive(BaseModel):
     name: str
@@ -68,9 +49,20 @@ class ContextAnalysisResponse(BaseModel):
     evidence: List[Evidence] = Field(default_factory=list)
 
 
-# ==============================
-# PAYMENT ANALYSIS SCHEMAS
-# ==============================
+class PaymentFieldComparison(BaseModel):
+    field: str
+    label: str
+    expected_value: str = ""
+    entered_value: str = ""
+    status: str
+
+
+class ManualPaymentComparison(BaseModel):
+    fields: List[PaymentFieldComparison] = Field(default_factory=list)
+    bank_verification: str = "UNVERIFIED"
+    mismatch_count: int = 0
+    checked_count: int = 0
+
 
 class PaymentAnalysisResponse(BaseModel):
     success: bool = True
@@ -80,11 +72,10 @@ class PaymentAnalysisResponse(BaseModel):
     purpose_status: str = "UNKNOWN"
     risk_level: RiskLevel = RiskLevel.INSUFFICIENT
     findings: List[str] = Field(default_factory=list)
+    detected_amounts_vnd: List[int] = Field(default_factory=list)
+    detected_accounts: List[str] = Field(default_factory=list)
+    manual_comparison: Optional[ManualPaymentComparison] = None
 
-
-# ==============================
-# NETWORK ANALYSIS SCHEMAS
-# ==============================
 
 class NetworkEntity(BaseModel):
     entity_type: str
@@ -108,20 +99,12 @@ class NetworkAnalysisResponse(BaseModel):
     findings: List[str] = Field(default_factory=list)
 
 
-# ==============================
-# FINAL ASSESSMENT SCHEMA
-# ==============================
-
 class FinalAssessment(BaseModel):
     risk_level: RiskLevel
     summary: str
     reasons: List[str] = Field(default_factory=list)
     recommendations: List[str] = Field(default_factory=list)
 
-
-# ==============================
-# REPORT RESPONSE SCHEMA
-# ==============================
 
 class ReportResponse(BaseModel):
     case_id: str

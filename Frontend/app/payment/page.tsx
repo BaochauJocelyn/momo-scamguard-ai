@@ -6,6 +6,7 @@ import { ArrowRight, AlertCircle, Wallet, Save, ShieldAlert } from "lucide-react
 import AppNavigation from "@/components/layout/AppNavigation";
 import { getDemoUploadCase, updateDemoUploadCase } from "@/services/uploadStorage";
 import type { FieldMatchStatus, PaymentFieldResult, StoredUploadCase, StoredPaymentReview } from "@/types/scamguard";
+import { analyzePayment } from "@/services/api";
 
 interface FormValues {
   expectedRecipient: string;
@@ -77,7 +78,7 @@ export default function PaymentPage() {
     return () => { cancelled = true; };
   }, []);
 
-  const hasAnyInput = useMemo(() => Object.values(form).some((x) => x.trim()), [form]);
+  const hasAnyInput = useMemo(() => [form.expectedRecipient, form.expectedAccount, form.expectedAmount, form.enteredRecipient, form.enteredAccount, form.enteredAmount].some((value) => value.trim().length > 0), [form]);
 
   function setField(key: keyof FormValues, value: string) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -89,27 +90,42 @@ export default function PaymentPage() {
     if (!caseData) return;
     if (!hasAnyInput) { setMessage("Hãy nhập ít nhất một cặp thông tin để đối chiếu."); return; }
 
-    const nextResults = [
-      compare("Tên người nhận", "recipient", form.expectedRecipient, form.enteredRecipient),
-      compare("Số tài khoản", "account", form.expectedAccount, form.enteredAccount),
-      compare("Số tiền", "amount", form.expectedAmount, form.enteredAmount),
-    ];
-    const review: StoredPaymentReview = {
-      ...form,
-      results: nextResults,
-      bankVerification: "UNVERIFIED",
-      reviewedAt: new Date().toISOString(),
-    };
-
     setSaving(true);
     setMessage("");
     try {
+      const backendResult = await analyzePayment(caseData.caseId, {
+        expected_recipient_name: form.expectedRecipient || undefined,
+        expected_account: form.expectedAccount || undefined,
+        expected_amount: form.expectedAmount || undefined,
+        entered_recipient_name: form.enteredRecipient || undefined,
+        entered_account: form.enteredAccount || undefined,
+        entered_amount: form.enteredAmount || undefined,
+      });
+
+      const backendFields = backendResult.manual_comparison?.fields ?? [];
+      if (backendFields.length !== 3) {
+        throw new Error("Backend chưa trả về đủ ba trường đối chiếu. Hãy thử lại.");
+      }
+      const nextResults: PaymentFieldResult[] = backendFields.map((field) => ({
+        field: field.field as PaymentFieldResult["field"],
+        label: field.label,
+        expectedValue: field.expected_value,
+        enteredValue: field.entered_value,
+        status: field.status as FieldMatchStatus,
+      }));
+
+      const review: StoredPaymentReview = {
+        ...form,
+        results: nextResults,
+        bankVerification: "UNVERIFIED",
+        reviewedAt: new Date().toISOString(),
+      };
       const updated = await updateDemoUploadCase(caseData.caseId, (current) => ({ ...current, paymentReview: review }));
       setCaseData(updated);
       setResults(nextResults);
-      setMessage("Đã lưu kết quả đối chiếu Demo vào hồ sơ.");
+      setMessage(`Đã đối chiếu trên Backend và lưu vào hồ sơ. Mức rủi ro Payment: ${backendResult.risk_level}.`);
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Không thể lưu kết quả.");
+      setMessage(err instanceof Error ? err.message : "Không thể gửi dữ liệu đến Backend.");
     } finally { setSaving(false); }
   }
 
@@ -119,13 +135,13 @@ export default function PaymentPage() {
       <main className="min-h-screen bg-slate-50 px-4 py-8 md:px-6">
         <div className="mx-auto max-w-6xl">
           <div className="mb-7 flex items-center gap-3"><div className="rounded-xl bg-blue-100 p-3 text-blue-700"><Wallet size={25} /></div><div><p className="text-sm font-semibold text-blue-600">SCAMGUARD AI</p><h1 className="text-3xl font-bold text-slate-900">Payment Consistency</h1></div></div>
-          <p className="mb-6 max-w-3xl text-sm leading-6 text-slate-600">Đối chiếu thông tin dự kiến với thông tin người dùng nhập từ nội dung thanh toán hoặc QR. Demo này không kết nối ngân hàng và không tự giải mã QR.</p>
+          <p className="mb-6 max-w-3xl text-sm leading-6 text-slate-600">Gửi thông tin dự kiến và thông tin trên màn hình thanh toán đến Backend để đối chiếu. Hệ thống không kết nối ngân hàng và không tự xác minh danh tính người nhận.</p>
 
           {caseError && <div className="mb-6 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900"><AlertCircle className="shrink-0" /><div><p className="font-semibold">Chưa có hồ sơ hoạt động</p><p className="mt-1 text-sm">{caseError}</p><Link href="/upload" className="mt-2 inline-block text-sm font-semibold underline">Đến trang Upload</Link></div></div>}
 
           {caseData && <>
             <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4"><p className="text-xs text-slate-500">CASE ID ĐANG XỬ LÝ</p><p className="mt-1 break-all font-bold">{caseData.caseId}</p></div>
-            <div className="mb-6 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900"><ShieldAlert className="mt-0.5 shrink-0" /><p className="text-sm leading-6"><strong>Lưu ý:</strong> Kết quả MATCH/MISMATCH chỉ so sánh hai giá trị do người dùng cung cấp. Trạng thái ngân hàng luôn là UNVERIFIED vì chưa có kết nối xác minh độc lập.</p></div>
+            <div className="mb-6 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900"><ShieldAlert className="mt-0.5 shrink-0" /><p className="text-sm leading-6"><strong>Lưu ý:</strong> Backend đối chiếu các giá trị bạn cung cấp và lưu kết quả vào Case. Trạng thái ngân hàng luôn là UNVERIFIED vì hệ thống chưa kết nối kênh xác minh độc lập.</p></div>
 
             <form onSubmit={handleCompare} className="grid gap-6 lg:grid-cols-2">
               <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-bold">Thông tin dự kiến</h2><p className="mt-1 text-sm text-slate-500">Thông tin nhận từ người bán hoặc nội dung giao dịch.</p>

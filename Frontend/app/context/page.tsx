@@ -18,7 +18,7 @@ import {
 
 import AppNavigation from "@/components/layout/AppNavigation";
 import { getDemoUploadCase } from "@/services/uploadStorage";
-import { getReport, type ReportResponse } from "@/services/api";
+import { analyzeContext, getReport, type ReportResponse } from "@/services/api";
 import type { StoredUploadCase } from "@/types/scamguard";
 
 interface PreviewFile {
@@ -164,6 +164,7 @@ export default function ContextPage() {
           setReportError("");
 
           try {
+            await analyzeContext(result.caseId);
             const reportData = await getReport(result.caseId);
 
             if (!cancelled) {

@@ -270,7 +270,7 @@ export default function NetworkGraph({ nodes, edges, selectedNodeId, onSelectNod
 
             <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 p-4">
               <div className="flex items-center gap-2 text-blue-700"><Info size={18} /><span className="text-sm font-semibold">Thông tin</span></div>
-              <p className="mt-2 text-sm text-blue-700">Đây là dữ liệu minh họa. Thực thể chưa được xác minh là có hành vi lừa đảo.</p>
+              <p className="mt-2 text-sm text-blue-700">Đây là dữ liệu được trích xuất từ hồ sơ. Thực thể chưa được xác minh độc lập và không mặc định là có hành vi lừa đảo.</p>
             </div>
           </div>
         ) : (
